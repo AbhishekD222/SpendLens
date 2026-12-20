@@ -1,118 +1,43 @@
 'use client';
 
-import { useState } from 'react';
-import {
-  DEEPSEEK_OFF_PEAK_NOTE_IST,
-  DEFAULT_USD_INR_RATE,
-  PRICING_LAST_CHECKED,
-  getModelById,
-} from '@/lib/pricingCatalog';
+import { useRef, useState } from 'react';
 import {
   DEFAULT_FOREX_MARKUP_PCT,
   DEFAULT_GST_ON_MARKUP_PCT,
   formatMoneyFromUsd,
-} from '@/lib/useWorkloads';
+  sanitizeCurrencyConfig,
+} from '@/lib/currencyFormat';
+import {
+  DEEPSEEK_OFF_PEAK_NOTE_IST,
+  DEFAULT_USD_INR_RATE,
+  PRICING_LAST_CHECKED,
+} from '@/lib/pricingCatalog';
+import {
+  EFFORT_STYLES,
+  TIER_LABELS,
+  buildRecommendationReason,
+  getLineEffort,
+  lineInvolvesDeepSeek,
+} from '@/lib/reportPresentation';
 import type {
   DisplayCurrencyConfig,
-  EffortLevel,
-  LineAnalysis,
-  OptimizationLeverId,
   PortfolioAnalysis,
-  QualityRequirement,
-  QualityTier,
   WarningFlag,
   WorkloadLine,
 } from '@/lib/types';
+import {
+  ShareReportPanel,
+  type SavedReportSnapshot,
+} from './ShareReportPanel';
 import { WaterfallBreakdown } from './WaterfallBreakdown';
 
 interface ResultsDashboardProps {
+  workloads: WorkloadLine[];
   portfolio: PortfolioAnalysis;
   linesById: ReadonlyMap<string, WorkloadLine>;
   currencyConfig: DisplayCurrencyConfig;
   onChangeCurrencyConfig: (next: DisplayCurrencyConfig) => void;
   hasInvalidDrafts: boolean;
-}
-
-const EFFORT_STYLES: Record<EffortLevel, string> = {
-  low: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  medium: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  high: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
-};
-
-const TIER_LABELS: Record<QualityTier, string> = {
-  frontier: 'Frontier',
-  good_enough: 'Good Enough',
-  cheapest_that_works: 'Cheapest That Works',
-};
-
-const QUALITY_REQ_LABELS: Record<QualityRequirement, string> = {
-  must_stay_frontier: 'Must stay frontier',
-  good_enough: 'Good enough is fine',
-  cheapest_that_works: 'Cheapest that works',
-};
-
-const LEVER_LABELS: Record<OptimizationLeverId, string> = {
-  downgrade: 'model downgrade',
-  routing: 'smart routing',
-  caching: 'prompt caching',
-  batch: 'batch / off-peak pricing',
-  committed: 'committed capacity',
-};
-
-function getLineEffort(analysis: LineAnalysis): EffortLevel {
-  const rank: Record<EffortLevel, number> = { low: 1, medium: 2, high: 3 };
-  let highest: EffortLevel = 'low';
-  for (const lever of Object.values(analysis.levers)) {
-    if (lever.applied && rank[lever.effort] > rank[highest]) {
-      highest = lever.effort;
-    }
-  }
-  return highest;
-}
-
-function buildRecommendationReason(
-  analysis: LineAnalysis,
-  sourceLine: WorkloadLine | undefined,
-): string {
-  const taskLabel = sourceLine?.taskType ?? 'this task';
-  const qualityLabel = sourceLine
-    ? QUALITY_REQ_LABELS[sourceLine.qualityRequirement]
-    : 'your quality bar';
-
-  const selfServeLevers: OptimizationLeverId[] = [
-    'downgrade',
-    'routing',
-    'caching',
-    'batch',
-  ];
-  let topLever: OptimizationLeverId = 'committed';
-  let topAmount = -1;
-  for (const id of selfServeLevers) {
-    const val = analysis.levers[id].monthlySavingsUsd;
-    if (val > topAmount) {
-      topAmount = val;
-      topLever = id;
-    }
-  }
-
-  if (analysis.currentModelId === analysis.targetModelId) {
-    if (topAmount <= 1e-6) {
-      return `Kept ${analysis.currentModelName} because it is already the lowest-cost active model qualifying for "${qualityLabel}" on ${taskLabel}, leaving only optional committed-capacity savings.`;
-    }
-    return `Kept ${analysis.currentModelName} as the lowest-cost active model qualifying for "${qualityLabel}" on ${taskLabel}, with ${LEVER_LABELS[topLever]} driving the primary cost reduction.`;
-  }
-
-  return `Switching from ${analysis.currentModelName} to ${analysis.targetModelName} satisfies "${qualityLabel}" for ${taskLabel} while ${LEVER_LABELS[topLever]} delivers the largest share of your monthly savings.`;
-}
-
-function lineInvolvesDeepSeek(analysis: LineAnalysis): boolean {
-  const candidateIds = [
-    analysis.currentModelId,
-    analysis.targetModelId,
-    ...(analysis.routerModelId ? [analysis.routerModelId] : []),
-    ...analysis.topThreeOptions.map((opt) => opt.modelId),
-  ];
-  return candidateIds.some((id) => getModelById(id)?.provider === 'deepseek');
 }
 
 function WarningBadge({ warning }: { warning: WarningFlag }) {
@@ -128,6 +53,7 @@ function WarningBadge({ warning }: { warning: WarningFlag }) {
 }
 
 export function ResultsDashboard({
+  workloads,
   portfolio,
   linesById,
   currencyConfig,
@@ -143,8 +69,88 @@ export function ResultsDashboard({
   const [expandedLineIds, setExpandedLineIds] = useState<
     Record<string, boolean>
   >({});
-  const [ctaNoticeOpen, setCtaNoticeOpen] = useState(false);
-  const [priceAlertNoticeOpen, setPriceAlertNoticeOpen] = useState(false);
+  const [savedReport, setSavedReport] = useState<SavedReportSnapshot | null>(
+    null,
+  );
+  const [wantsIntro, setWantsIntro] = useState(false);
+  const [alertEmail, setAlertEmail] = useState('');
+  const [alertSubmitting, setAlertSubmitting] = useState(false);
+  const [alertFeedback, setAlertFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const sharePanelRef = useRef<HTMLElement | null>(null);
+
+  const snapshotKey = JSON.stringify({
+    workloads,
+    currencyConfig: sanitizeCurrencyConfig(currencyConfig),
+  });
+
+  const currentSavedReportId =
+    savedReport && savedReport.snapshotKey === snapshotKey
+      ? savedReport.id
+      : undefined;
+
+  const handlePriceAlertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = alertEmail.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setAlertFeedback({
+        type: 'error',
+        message: 'Please enter a valid email address.',
+      });
+      return;
+    }
+
+    setAlertSubmitting(true);
+    setAlertFeedback(null);
+
+    try {
+      const response = await fetch('/api/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: trimmed,
+          ...(currentSavedReportId ? { reportId: currentSavedReportId } : {}),
+          monthlyBaselineUsd: portfolio.currentMonthlyCost,
+        }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const msg =
+          typeof payload === 'object' &&
+          payload !== null &&
+          'error' in payload &&
+          typeof (payload as { error?: { message?: unknown } }).error
+            ?.message === 'string'
+            ? (payload as { error: { message: string } }).error.message
+            : 'Could not subscribe to price-drop alerts right now.';
+        setAlertFeedback({ type: 'error', message: msg });
+        return;
+      }
+
+      const alreadySubscribed =
+        typeof payload === 'object' &&
+        payload !== null &&
+        'alreadySubscribed' in payload &&
+        (payload as { alreadySubscribed?: unknown }).alreadySubscribed === true;
+
+      setAlertFeedback({
+        type: 'success',
+        message: alreadySubscribed
+          ? 'You are already subscribed to price-drop alerts for this stack.'
+          : 'Subscribed! We will notify you if provider rates drop for these models.',
+      });
+    } catch {
+      setAlertFeedback({
+        type: 'error',
+        message: 'Network error subscribing to price-drop alerts.',
+      });
+    } finally {
+      setAlertSubmitting(false);
+    }
+  };
 
   const toggleExpanded = (lineId: string) => {
     setExpandedLineIds((prev) => ({
@@ -492,54 +498,104 @@ export function ResultsDashboard({
             </div>
             <button
               type="button"
-              onClick={() => setCtaNoticeOpen((prev) => !prev)}
+              onClick={() => {
+                setWantsIntro(true);
+                sharePanelRef.current?.scrollIntoView({ behavior: 'smooth' });
+                const emailInput = document.getElementById(
+                  'share-report-email',
+                ) as HTMLInputElement | null;
+                emailInput?.focus();
+              }}
               className="shrink-0 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
             >
               Book a call with Meterline
             </button>
           </div>
-          {ctaNoticeOpen && (
-            <p className="mt-3 rounded-lg border border-zinc-700 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-300">
-              Email &amp; call booking coming in the next step.
-            </p>
-          )}
         </section>
       )}
 
       {portfolio.isAlreadyEfficient && (
         <section
           aria-labelledby="already-efficient-heading"
-          className="rounded-xl border border-zinc-700 bg-zinc-900/80 p-4 sm:p-5"
+          className="space-y-3 rounded-xl border border-zinc-700 bg-zinc-900/80 p-4 sm:p-5"
         >
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="space-y-1">
-              <h3
-                id="already-efficient-heading"
-                className="text-sm font-semibold text-zinc-100"
+          <div className="space-y-1">
+            <h3
+              id="already-efficient-heading"
+              className="text-sm font-semibold text-zinc-100"
+            >
+              Already efficient — don&apos;t bother switching
+            </h3>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Total modeled savings are under $50/mo, so SpendLens won&apos;t
+              invent migration work. Want an alert if provider rates drop for
+              these models?
+            </p>
+          </div>
+
+          <form
+            onSubmit={handlePriceAlertSubmit}
+            className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          >
+            <div className="flex-1">
+              <label
+                htmlFor="price-drop-alert-email"
+                className="mb-1 block text-xs font-medium text-zinc-300"
               >
-                Already efficient — don&apos;t bother switching
-              </h3>
-              <p className="text-xs leading-relaxed text-zinc-400">
-                Total modeled savings are under $50/mo, so SpendLens won&apos;t
-                invent migration work. Want an alert if provider rates drop for
-                these models?
-              </p>
+                Email for price-drop alerts
+              </label>
+              <input
+                id="price-drop-alert-email"
+                type="email"
+                required
+                value={alertEmail}
+                onChange={(e) => setAlertEmail(e.target.value)}
+                placeholder="you@company.com"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              />
             </div>
             <button
-              type="button"
-              onClick={() => setPriceAlertNoticeOpen((prev) => !prev)}
-              className="shrink-0 rounded-lg border border-zinc-600 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-400 hover:text-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+              type="submit"
+              disabled={alertSubmitting}
+              className="shrink-0 rounded-lg border border-zinc-600 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-400 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
             >
-              Tell me when prices drop for my stack
+              {alertSubmitting
+                ? 'Subscribing...'
+                : 'Tell me when prices drop for my stack'}
             </button>
-          </div>
-          {priceAlertNoticeOpen && (
-            <p className="mt-3 rounded-lg border border-zinc-700 bg-zinc-950/80 px-3 py-2 text-xs text-zinc-300">
-              Email &amp; call booking coming in the next step.
+          </form>
+
+          <span aria-live="polite" className="sr-only">
+            {alertFeedback?.message ?? ''}
+          </span>
+
+          {alertFeedback && (
+            <p
+              role={alertFeedback.type === 'error' ? 'alert' : 'status'}
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                alertFeedback.type === 'error'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+              }`}
+            >
+              {alertFeedback.message}
             </p>
           )}
         </section>
       )}
+
+      {/* Save & Share / Email Report Panel */}
+      <ShareReportPanel
+        panelRef={sharePanelRef}
+        workloads={workloads}
+        currencyConfig={currencyConfig}
+        monthlySavingsUsd={portfolio.monthlySavings}
+        snapshotKey={snapshotKey}
+        savedReport={savedReport}
+        onReportSaved={setSavedReport}
+        wantsIntro={wantsIntro}
+        onWantsIntroChange={setWantsIntro}
+      />
 
       {/* Portfolio-Wide Warnings Summary */}
       {portfolio.warnings.length > 0 && (

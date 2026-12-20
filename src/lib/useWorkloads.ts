@@ -2,17 +2,26 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { convertUsdAmount } from './costEngine';
+import {
+  DEFAULT_FOREX_MARKUP_PCT,
+  DEFAULT_GST_ON_MARKUP_PCT,
+  formatMoneyFromUsd,
+  sanitizeCurrencyConfig,
+} from './currencyFormat';
 import { DEFAULT_WORKLOAD_LINES } from './presets';
 import { DEFAULT_USD_INR_RATE } from './pricingCatalog';
 import { workloadLineSchema } from './schemas';
 import type { DisplayCurrencyConfig, WorkloadLine } from './types';
 
+export {
+  DEFAULT_FOREX_MARKUP_PCT,
+  DEFAULT_GST_ON_MARKUP_PCT,
+  formatMoneyFromUsd,
+  sanitizeCurrencyConfig,
+};
+
 const WORKLOADS_STORAGE_KEY = 'spendlens.workloads.v1';
 const CURRENCY_STORAGE_KEY = 'spendlens.currency.v1';
-
-export const DEFAULT_FOREX_MARKUP_PCT = 3.5;
-export const DEFAULT_GST_ON_MARKUP_PCT = 18;
 
 export const DEFAULT_CURRENCY_CONFIG: DisplayCurrencyConfig = {
   currency: 'USD',
@@ -153,63 +162,6 @@ function getCurrencySnapshot(): DisplayCurrencyConfig {
 
 function getCurrencyServerSnapshot(): DisplayCurrencyConfig {
   return DEFAULT_CURRENCY_CONFIG;
-}
-
-export function sanitizeCurrencyConfig(
-  config: DisplayCurrencyConfig,
-): DisplayCurrencyConfig {
-  const rate =
-    typeof config.usdInrRate === 'number' &&
-      Number.isFinite(config.usdInrRate) &&
-      config.usdInrRate > 0
-      ? config.usdInrRate
-      : DEFAULT_USD_INR_RATE;
-  const forexMarkupPct =
-    typeof config.forexMarkupPct === 'number' &&
-      Number.isFinite(config.forexMarkupPct) &&
-      config.forexMarkupPct >= 0
-      ? config.forexMarkupPct
-      : DEFAULT_FOREX_MARKUP_PCT;
-  const gstOnMarkupPct =
-    typeof config.gstOnMarkupPct === 'number' &&
-      Number.isFinite(config.gstOnMarkupPct) &&
-      config.gstOnMarkupPct >= 0
-      ? config.gstOnMarkupPct
-      : DEFAULT_GST_ON_MARKUP_PCT;
-
-  return {
-    currency: config.currency,
-    usdInrRate: rate,
-    forexMarkupPct,
-    gstOnMarkupPct,
-  };
-}
-
-const USD_FORMATTER = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-export function formatMoneyFromUsd(
-  usdAmount: number,
-  config: DisplayCurrencyConfig,
-): string {
-  const safeUsd = Number.isFinite(usdAmount) ? usdAmount : 0;
-  const safeConfig = sanitizeCurrencyConfig(config);
-  const converted = convertUsdAmount(safeUsd, safeConfig);
-  const safeConverted = Number.isFinite(converted) ? converted : 0;
-  return safeConfig.currency === 'INR'
-    ? INR_FORMATTER.format(safeConverted)
-    : USD_FORMATTER.format(safeConverted);
 }
 
 export function useWorkloads() {

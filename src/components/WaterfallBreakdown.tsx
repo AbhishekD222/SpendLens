@@ -1,7 +1,7 @@
 'use client';
 
 import { ROUTING_EASY_SHARE_BY_TASK } from '@/lib/costEngine';
-import { formatMoneyFromUsd } from '@/lib/useWorkloads';
+import { formatMoneyFromUsd } from '@/lib/currencyFormat';
 import type {
   DisplayCurrencyConfig,
   EffortLevel,

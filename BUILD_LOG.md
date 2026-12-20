@@ -2,7 +2,7 @@
 
 ## Day 1
 2026-12-16
-**Hours worked:** 0
+**Hours worked:** 1
 **Shipped today:** No code shipped; received/reviewed the assignment brief and planned to start setup the next day.
 **Learned:** Automated screening checks exact root filenames, 6 daily build-log entries, 5+ commit days, and green CI before human review.
 **Stuck on:** Didn't begin repo setup yet.
@@ -34,15 +34,20 @@
 
 ## Day 3
 2026-12-18
-**Hours worked:** [X]
+**Hours worked:** 4
 **Shipped today:**
-- Committed and pushed Step 7 (`src/lib/types.ts`, `src/lib/pricingCatalog.ts`, `src/lib/schemas.ts`, `src/lib/costEngine.ts`, `src/lib/costEngine.test.ts`, `src/lib/schemas.test.ts`) to lock in Commit Day #2.
-- Delivered the 25-model catalog across 6 providers (23 active/preview + 2 retired Mistral audit-only models), strict Zod validation schemas (`workloadLineSchema` and `intakeResponseSchema`), pure 5-step non-overlapping waterfall cost engine (`downgrade` → `routing` → `caching` → `batch` → `committed`), cache-write breakeven hit-rate helper, configurable USD/INR conversion with forex markup and GST, warning flags (`Claude Haiku 5.5` >100K, OpenAI >272K, retired Mistral, `Gemini 3.8 Flash` Jan 1 2027 promo expiry), and automated Vitest test suites.
+- Committed and pushed Step 7 (`c4e85c6`, `CI #3` green, 44s): 25-model pricing catalog across 6 providers (23 active/preview + 2 retired Mistral audit-only models), strict Zod schemas (`workloadLineSchema`, `intakeResponseSchema`), deterministic 5-step non-overlapping waterfall cost engine (`downgrade` → `routing` → `caching` → `batch` → `committed`), cache-write breakeven hit-rate helper, configurable USD/INR conversion (forex markup + GST on markup), warning flags (`Claude Haiku 5.5` >100K, OpenAI >272K, retired Mistral, `Gemini 3.8 Flash` Jan 1 2027 promo expiry), and Vitest suites (`costEngine.test.ts`, `schemas.test.ts`).
+- Built, tested, and pushed Step 8 (`3cbe296`, `CI #4` green, 47s): interactive Next.js calculator UI (`src/lib/presets.ts`, `src/lib/presets.test.ts`, `src/lib/useWorkloads.ts`, `src/components/SpendLensCalculator.tsx`, `src/components/WorkloadEditor.tsx`, `src/components/WaterfallBreakdown.tsx`, `src/components/ResultsDashboard.tsx`, plus dark theme and metadata updates in `src/app/layout.tsx`, `src/app/page.tsx`, and `src/app/globals.css`).
+- Added 3 clearly labeled sample demo presets (`Frontier-Heavy SaaS` triggering the Meterline CTA at >$1,000/mo, `Already Lean Budget App` triggering the honest <$50/mo state, and `Legacy Audit` triggering the retired `Magistral Medium` warning), inline Zod validation, expandable per-line cards with one-sentence reasons, USD/INR + FX settings toggle, DeepSeek IST off-peak note, and post-results CTA/price-drop signup UI hooks.
+- Fixed syntax and type issues in `src/components/SpendLensCalculator.tsx` (removed stray leading character, preserved line `id` on validated merges, and replaced mutating `delete` calls with immutable filtering).
+- Completed a quick local browser smoke test across the calculator UI, presets, `localStorage` persistence, and validation states.
 **Learned:**
 - Keeping all pricing math inside pure functions (`costEngine.ts`) with Zod cross-field validation (`schemas.ts`) makes every rule testable with zero LLM calls and keeps levers strictly additive.
 - Catching subtle edge cases upfront—disabling Step 2 routing when `qualityRequirement === 'must_stay_frontier'` and applying `Claude Haiku 5.5`'s 5x tier across all four token rates during ranking—prevents silent calculation bugs before wiring the UI.
+- Next.js 16's `eslint-plugin-react-hooks` v6 flags synchronous `setState` inside `useEffect`, so using `useSyncExternalStore` with a cached `localStorage` snapshot and deterministic `getServerSnapshot` avoids both lint errors and hydration mismatches without `eslint-disable` comments.
+- Guarding provider switches to select the first active (non-retired) model stops Mistral workloads from defaulting to retired `magistral-medium` / `magistral-small`, and `presets.test.ts` locks in the `> $1,000` and `< $50` preset thresholds after Step 5's 20% committed discount.
 **Stuck on:**
 - Still need to secure 3 real interviews from API-paying developers for `CUSTOMER_CONVERSATIONS.md` (no synthetic/AI-generated quotes).
-- Still need to double-check Mistral's `Batch` tab and Groq's `Batch` docs if any pricing details remain to confirm visually.
+- Still need to visually double-check Mistral's `Batch` tab and Groq's `Batch` docs if not yet re-confirmed, and set up free-tier keys/accounts for Step 9 (LLM intake) and Step 10 (DB, transactional email, deployment).
 **Tomorrow:**
-- Build and wire the Step 8 interactive calculator UI (`localStorage` persistence, demo presets, multi-line workload editor, 5-step waterfall breakdown, USD/INR + forex/GST toggle, DeepSeek IST off-peak note, warning badges, and Meterline / already-efficient conditional states), then plan the AI plain-English intake API route.
+- Build Step 9: server-side plain-English AI intake API route (`src/app/api/intake/route.ts`) validated by `intakeResponseSchema`, review-and-edit UI marking inferred fields, manual fallback on failure/timeout, per-IP rate limiting + max input length + hard <= $5/day spend cap, and root `PROMPTS.md`.

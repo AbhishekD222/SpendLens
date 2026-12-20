@@ -6,6 +6,7 @@ import { WORKLOAD_PRESETS } from '@/lib/presets';
 import { workloadLineSchema } from '@/lib/schemas';
 import { useWorkloads } from '@/lib/useWorkloads';
 import type { WorkloadLine } from '@/lib/types';
+import { PlainEnglishIntake } from './PlainEnglishIntake';
 import { ResultsDashboard } from './ResultsDashboard';
 import {
   WorkloadEditor,
@@ -179,6 +180,16 @@ export function SpendLensCalculator() {
     resetToDefault();
   };
 
+  const handleReplaceFromIntake = (nextLines: WorkloadLine[]) => {
+    setDraftOverrides({});
+    setLines(nextLines.slice(0, 20));
+  };
+
+  const handleAppendFromIntake = (nextLines: WorkloadLine[]) => {
+    if (lines.length + nextLines.length > 20) return;
+    setLines([...lines, ...nextLines]);
+  };
+
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <header className="mb-6 flex flex-col gap-2 border-b border-zinc-800 pb-5 sm:flex-row sm:items-end sm:justify-between">
@@ -202,7 +213,12 @@ export function SpendLensCalculator() {
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5">
+        <div className="space-y-5 lg:col-span-5">
+          <PlainEnglishIntake
+            currentLineCount={lines.length}
+            onReplaceLines={handleReplaceFromIntake}
+            onAppendLines={handleAppendFromIntake}
+          />
           <WorkloadEditor
             lines={lines}
             draftOverrides={draftOverrides}
@@ -217,6 +233,7 @@ export function SpendLensCalculator() {
 
         <div className="lg:col-span-7">
           <ResultsDashboard
+            workloads={lines}
             portfolio={portfolio}
             linesById={linesById}
             currencyConfig={currencyConfig}
