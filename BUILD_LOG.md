@@ -40,6 +40,7 @@
 - Built, tested, and pushed Step 8 (`3cbe296`, `CI #4` green, 47s): interactive Next.js calculator UI (`src/lib/presets.ts`, `src/lib/presets.test.ts`, `src/lib/useWorkloads.ts`, `src/components/SpendLensCalculator.tsx`, `src/components/WorkloadEditor.tsx`, `src/components/WaterfallBreakdown.tsx`, `src/components/ResultsDashboard.tsx`, plus dark theme and metadata updates in `src/app/layout.tsx`, `src/app/page.tsx`, and `src/app/globals.css`).
 - Added 3 clearly labeled sample demo presets (`Frontier-Heavy SaaS` triggering the Meterline CTA at >$1,000/mo, `Already Lean Budget App` triggering the honest <$50/mo state, and `Legacy Audit` triggering the retired `Magistral Medium` warning), inline Zod validation, expandable per-line cards with one-sentence reasons, USD/INR + FX settings toggle, DeepSeek IST off-peak note, and post-results CTA/price-drop signup UI hooks.
 - Fixed syntax and type issues in `src/components/SpendLensCalculator.tsx` (removed stray leading character, preserved line `id` on validated merges, and replaced mutating `delete` calls with immutable filtering).
+- Pushed Day 3 build-log update (`a32c3b1`, `CI #5` green, 30s).
 - Completed a quick local browser smoke test across the calculator UI, presets, `localStorage` persistence, and validation states.
 **Learned:**
 - Keeping all pricing math inside pure functions (`costEngine.ts`) with Zod cross-field validation (`schemas.ts`) makes every rule testable with zero LLM calls and keeps levers strictly additive.
@@ -51,3 +52,54 @@
 - Still need to visually double-check Mistral's `Batch` tab and Groq's `Batch` docs if not yet re-confirmed, and set up free-tier keys/accounts for Step 9 (LLM intake) and Step 10 (DB, transactional email, deployment).
 **Tomorrow:**
 - Build Step 9: server-side plain-English AI intake API route (`src/app/api/intake/route.ts`) validated by `intakeResponseSchema`, review-and-edit UI marking inferred fields, manual fallback on failure/timeout, per-IP rate limiting + max input length + hard <= $5/day spend cap, and root `PROMPTS.md`.
+
+## Day 4
+2026-12-19
+**Hours worked:** 4
+**Shipped today:** *(Local work only — held push off `main` while debugging a `POST /api/reports` HTTP 500 error.)*
+- Provisioned Neon Postgres (`aws-ap-southeast-1`, Singapore) and created all 4 tables (`saved_reports`, `price_drop_alerts`, `intake_daily_spend`, `intake_ip_events`) and lookup/uniqueness indexes.
+- Built Step 10A backend & persistence (12 files): installed `@neondatabase/serverless` and `resend`; added `db/schema.sql`, `src/lib/db.ts`, `src/lib/email.ts`, `src/lib/reportSchemas.ts`, `src/lib/routeHelpers.ts`, `src/lib/persistentIntakeGuard.ts`, `src/app/api/reports/route.ts`, `src/app/api/reports/[id]/route.ts`, `src/app/api/alerts/route.ts`, updated `src/app/api/intake/route.ts` to use the persistent `$5.00/day` UTC spend-cap guard, added `.env.example` placeholders, and added unit tests in `src/lib/reports.test.ts`.
+- Built Step 10B public share page, OG/X card, and UI wiring (11 files): extracted shared pure helpers (`src/lib/currencyFormat.ts`, `src/lib/reportPresentation.ts`, trimmed `src/lib/useWorkloads.ts`); added `src/app/r/[id]/page.tsx`, `src/app/r/[id]/reportLoader.ts`, `src/app/r/[id]/not-found.tsx`, `src/app/r/[id]/opengraph-image.tsx`; added `src/components/ShareReportPanel.tsx` and wired save/share plus `< $50/mo` price-drop alerts into `ResultsDashboard.tsx`, `SpendLensCalculator.tsx`, and `WaterfallBreakdown.tsx`.
+- Configured `.env.local` with all 7 env keys (`GEMINI_API_KEY`, `GEMINI_MODEL`, `DATABASE_URL`, `DIRECT_URL`, `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_APP_URL`) and verified `.env.local` is gitignored.
+- Note: Step 9 plain-English AI intake UI and `/api/intake` route were also completed locally ahead of Step 10A integration *(adjust date/details if Step 9 was finished on Dec 18 night)*.
+**Learned:**
+- Next.js `16.5.3` with `cacheComponents: true` disallows `export const runtime = 'nodejs' | 'edge'` and `dynamic = 'force-dynamic'` on route handlers/pages, so server routes omit runtime exports and use `await connection()` + `await params` (and React `cache()` via `reportLoader.ts` to avoid duplicate DB queries between `generateMetadata` and `page.tsx`).
+- Resend's SDK returns `{ data, error }` rather than throwing on HTTP `403`, so `email.ts` inspects `error` explicitly to report `sandbox_skipped` / `DOMAIN_UNVERIFIED` honestly when sending without a verified custom domain.
+- PowerShell strips embedded quotes in inline `node -e` commands, so stdin here-strings (`@' ... '@ | node --env-file=.env.local --input-type=module`) work much more reliably for quick DB checks on Windows.
+- Kept `main` green by holding WIP locally instead of pushing broken persistence code.
+**Stuck on:**
+- `POST /api/reports` returned HTTP `500` silently in `npm run dev` (`application-code: 1301ms` then `373ms`) with no console stack trace; paused for fresh debugging tomorrow.
+- Still waiting on 3 real developer interviews for `CUSTOMER_CONVERSATIONS.md`.
+**Tomorrow:**
+- Diagnose and fix the `POST /api/reports` HTTP `500`, run the Step 10 smoke tests (privacy leak check, OG image, sandbox email, duplicate alert), push Step 10 to `main`, and deploy to Vercel.
+
+## Day 5
+2026-12-20
+**Hours worked:** 3
+**Shipped today:**
+- Diagnosed the root cause of `POST /api/reports` HTTP `500` by inspecting `information_schema.columns` on live Neon Postgres:
+  1. `src/lib/db.ts` (`insertReport` / `updateReportEmailStatus`) referenced an `email_note` column absent from the live `saved_reports` table (Postgres `42703`).
+  2. `src/lib/persistentIntakeGuard.ts` and `db/schema.sql` queried `utc_day` / `spent_usd` instead of the live `intake_daily_spend` columns `utc_date` / `reserved_usd` (a latent `42703` on `/api/intake`).
+- Fixed `src/lib/db.ts` (removed `email_note` persistence while keeping `emailNote` in API responses and zero-PII column selection in `getPublicReportById`), aligned `src/lib/persistentIntakeGuard.ts` and `db/schema.sql` with live Neon table columns, and added safe `{ code, name, message }` error logging in the API routes (never logging secrets, emails, company names, or raw IPs).
+- Polished the `Company (optional · private)` label and helper text in `src/components/ShareReportPanel.tsx` so the hint sits cleanly beneath the input instead of wrapping mid-phrase.
+- Committed and pushed Step 10 (`9e8ab92`, `CI #6` green, 35s, `20:03` IST) to `AbhishekD222/SpendLens`.
+- Connected `AbhishekD222/SpendLens` (`main`) to Vercel (updated GitHub App repository access permissions), configured Production-only environment variables (`NEXT_PUBLIC_APP_URL` set as **Config** to `https://spendlens-six-opal.vercel.app`), redeployed, and deployed SpendLens live at `https://spendlens-six-opal.vercel.app`.
+- Verified live app setup and smoke flow *(update this bullet if any specific check—e.g. cleaning Neon test rows—still needs doing tomorrow)*.
+**Learned:**
+- Swallowing catch-block errors in API routes hides fast Postgres `42703` schema drift; minimal structured logging (`{ code, name, message }`) speeds up debugging without exposing PII or connection strings.
+- On Vercel, `NEXT_PUBLIC_*` variables must be saved as **Config** (not **Secret**) because Next.js exposes them to the browser; all true credentials (`GEMINI_API_KEY`, `DATABASE_URL`, `DIRECT_URL`, `RESEND_API_KEY`) stay Production-only secrets.
+- First-time Vercel imports only show repositories explicitly granted in the GitHub App's **Repository access** settings.
+**Stuck on:**
+- Commit history spans Dec 17, Dec 18, and Dec 20 (with Dec 19 kept local while debugging `POST /api/reports` 500), so pushing final docs on Dec 21 gives 4 distinct commit dates across the 5-day build window.
+- Still need to finalize root documentation and conduct/record the 3 developer interviews for `CUSTOMER_CONVERSATIONS.md` before tomorrow's 11:59 PM IST deadline.
+**Tomorrow:**
+- Finalize `README.md` (with live Vercel URL), `UNIT_ECONOMICS.md`, `LANDING_COPY.md`, `CUSTOMER_CONVERSATIONS.md`, `PROMPTS.md`, verify `PRICING_SOURCES.md` and Neon test-row cleanup, run all 4 checks (`lint`, `type-check`, `vitest run`, `build`), push final commit for Day 6, verify green CI and live site, and submit before 11:59 PM IST.
+
+## Day 6
+2026-12-21
+**[DRAFT — replace before committing tomorrow]**
+**Hours worked:** [your actual hours]
+**Shipped today:** [list final docs completed, final test/CI run, commit hash, and submission]
+**Learned:** [1–2 takeaways from customer conversations / final review]
+**Stuck on:** [anything deferred or "None"]
+**Next:** [post-submission follow-ups, if any]

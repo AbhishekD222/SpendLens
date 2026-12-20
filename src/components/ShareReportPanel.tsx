@@ -40,6 +40,15 @@ function formatEmailStatusMessage(
   }
 }
 
+const SPEND_BAND_OPTIONS: { value: string; label: string }[] = [
+  { value: '', label: 'Select monthly LLM spend...' },
+  { value: 'under_100', label: 'Under $100/mo' },
+  { value: '100_1000', label: '$100–$1,000/mo' },
+  { value: '1000_5000', label: '$1,000–$5,000/mo' },
+  { value: '5000_25000', label: '$5,000–$25,000/mo' },
+  { value: '25000_plus', label: '$25,000+/mo' },
+];
+
 export function ShareReportPanel({
   workloads,
   currencyConfig,
@@ -53,6 +62,8 @@ export function ShareReportPanel({
 }: ShareReportPanelProps) {
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
+  const [role, setRole] = useState('');
+  const [monthlySpendBand, setMonthlySpendBand] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'blocked'>(
@@ -72,6 +83,7 @@ export function ShareReportPanel({
 
     const trimmedEmail = email.trim();
     const trimmedCompany = company.trim();
+    const trimmedRole = role.trim();
     const safeFx = sanitizeCurrencyConfig(currencyConfig);
 
     try {
@@ -84,6 +96,8 @@ export function ShareReportPanel({
           fxConfig: safeFx,
           ...(trimmedEmail ? { email: trimmedEmail } : {}),
           ...(trimmedCompany ? { company: trimmedCompany } : {}),
+          ...(trimmedRole ? { role: trimmedRole } : {}),
+          ...(monthlySpendBand ? { monthlySpendBand } : {}),
           wantsIntro: showMeterlineIntroOption ? wantsIntro : false,
         }),
       });
@@ -213,6 +227,57 @@ export function ShareReportPanel({
               placeholder="Acme Corp"
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
             />
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Not shown on public /r/[id] link
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="share-report-role"
+              className="mb-1 block text-xs font-medium text-zinc-300"
+            >
+              Role{' '}
+              <span className="font-normal text-zinc-400">
+                (optional · private)
+              </span>
+            </label>
+            <input
+              id="share-report-role"
+              type="text"
+              maxLength={100}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              placeholder="Eng Lead / Founder"
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            />
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Not shown on public /r/[id] link
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="share-report-spend-band"
+              className="mb-1 block text-xs font-medium text-zinc-300"
+            >
+              Monthly LLM spend{' '}
+              <span className="font-normal text-zinc-400">
+                (optional · private)
+              </span>
+            </label>
+            <select
+              id="share-report-spend-band"
+              value={monthlySpendBand}
+              onChange={(e) => setMonthlySpendBand(e.target.value)}
+              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            >
+              {SPEND_BAND_OPTIONS.map((option) => (
+                <option key={option.value || 'empty'} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
             <p className="mt-1 text-[11px] text-zinc-400">
               Not shown on public /r/[id] link
             </p>

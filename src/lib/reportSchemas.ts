@@ -25,6 +25,14 @@ export const fxConfigSchema = z.object({
   gstOnMarkupPct: z.number().finite().min(0).max(100).optional(),
 });
 
+export const monthlySpendBandSchema = z.enum([
+  'under_100',
+  '100_1000',
+  '1000_5000',
+  '5000_25000',
+  '25000_plus',
+]);
+
 export const createReportRequestSchema = z.object({
   workloads: z.array(workloadLineSchema).min(1).max(20),
   currency: z.enum(['USD', 'INR']),
@@ -36,6 +44,14 @@ export const createReportRequestSchema = z.object({
   company: z.preprocess(
     emptyStringToUndefined,
     z.string().trim().max(120, 'Company name must be 120 characters or fewer.').optional(),
+  ),
+  role: z.preprocess(
+    emptyStringToUndefined,
+    z.string().trim().max(100, 'Role must be 100 characters or fewer.').optional(),
+  ),
+  monthlySpendBand: z.preprocess(
+    emptyStringToUndefined,
+    monthlySpendBandSchema.optional(),
   ),
   wantsIntro: z.boolean().optional().default(false),
 });
@@ -79,12 +95,14 @@ export interface RawReportRecordLike {
   // Potential PII fields intentionally excluded from PublicReport output:
   email?: string | null;
   company?: string | null;
+  role?: string | null;
+  monthlySpendBand?: string | null;
   wantsIntro?: boolean;
 }
 
 /**
  * Explicitly maps a report record to a PII-free `PublicReport` object.
- * Never passes through `email`, `company`, or `wantsIntro`.
+ * Never passes through `email`, `company`, `role`, `monthlySpendBand`, or `wantsIntro`.
  */
 export function toPublicReport(record: RawReportRecordLike): PublicReport {
   return {

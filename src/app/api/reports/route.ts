@@ -91,8 +91,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const { workloads, currency, fxConfig, email, company, wantsIntro } =
-    parsed.data;
+  const {
+    workloads,
+    currency,
+    fxConfig,
+    email,
+    company,
+    role,
+    monthlySpendBand,
+    wantsIntro,
+  } = parsed.data;
 
   // Always recompute deterministically on the server; never trust client totals.
   const analysis = analyzePortfolio(workloads);
@@ -115,6 +123,8 @@ export async function POST(request: Request) {
       monthlySavingsUsd: analysis.monthlySavings,
       email: email ?? null,
       company: company ?? null,
+      role: role ?? null,
+      monthlySpendBand: monthlySpendBand ?? null,
       wantsIntro,
       emailStatus: 'not_requested',
     });

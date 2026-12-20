@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS saved_reports (
   monthly_savings_usd NUMERIC NOT NULL,
   email TEXT,
   company TEXT,
+  role TEXT,
+  monthly_spend_band TEXT,
   wants_intro BOOLEAN NOT NULL DEFAULT FALSE,
   email_status TEXT NOT NULL DEFAULT 'not_requested' CHECK (
     email_status IN ('not_requested', 'sent', 'sandbox_skipped', 'failed')

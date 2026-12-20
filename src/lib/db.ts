@@ -49,6 +49,8 @@ export interface InsertReportInput {
   monthlySavingsUsd: number;
   email: string | null;
   company: string | null;
+  role: string | null;
+  monthlySpendBand: string | null;
   wantsIntro: boolean;
   emailStatus: EmailDeliveryStatus;
 }
@@ -69,6 +71,8 @@ export async function insertReport(input: InsertReportInput): Promise<{
       monthly_savings_usd,
       email,
       company,
+      role,
+      monthly_spend_band,
       wants_intro,
       email_status
     )
@@ -82,6 +86,8 @@ export async function insertReport(input: InsertReportInput): Promise<{
       ${input.monthlySavingsUsd},
       ${input.email},
       ${input.company},
+      ${input.role},
+      ${input.monthlySpendBand},
       ${input.wantsIntro},
       ${input.emailStatus}
     )

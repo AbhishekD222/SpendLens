@@ -25,13 +25,43 @@ describe('reports, schemas, PII stripping & email fallback (zero live DB/network
       },
       email: '',
       company: '   ',
+      role: '  ',
+      monthlySpendBand: '',
       wantsIntro: false,
     });
     expect(valid.success).toBe(true);
     if (valid.success) {
       expect(valid.data.email).toBeUndefined();
       expect(valid.data.company).toBeUndefined();
+      expect(valid.data.role).toBeUndefined();
+      expect(valid.data.monthlySpendBand).toBeUndefined();
     }
+
+    const withLeadFields = createReportRequestSchema.safeParse({
+      workloads: SAMPLE_WORKLOADS,
+      currency: 'USD',
+      role: 'Eng Lead / Founder',
+      monthlySpendBand: '5000_25000',
+    });
+    expect(withLeadFields.success).toBe(true);
+    if (withLeadFields.success) {
+      expect(withLeadFields.data.role).toBe('Eng Lead / Founder');
+      expect(withLeadFields.data.monthlySpendBand).toBe('5000_25000');
+    }
+
+    const tooLongRole = createReportRequestSchema.safeParse({
+      workloads: SAMPLE_WORKLOADS,
+      currency: 'USD',
+      role: 'x'.repeat(101),
+    });
+    expect(tooLongRole.success).toBe(false);
+
+    const invalidBand = createReportRequestSchema.safeParse({
+      workloads: SAMPLE_WORKLOADS,
+      currency: 'USD',
+      monthlySpendBand: 'infinite',
+    });
+    expect(invalidBand.success).toBe(false);
 
     const badEmail = createReportRequestSchema.safeParse({
       workloads: SAMPLE_WORKLOADS,
@@ -72,7 +102,7 @@ describe('reports, schemas, PII stripping & email fallback (zero live DB/network
     expect(recomputed.monthlySavings).toBeGreaterThan(1000);
   });
 
-  it('3. toPublicReport strips email, company, and wantsIntro completely', () => {
+  it('3. toPublicReport strips email, company, role, monthlySpendBand, and wantsIntro completely', () => {
     const analysis = analyzePortfolio(SAMPLE_WORKLOADS);
     const publicReport = toPublicReport({
       id: 'AbCdEf123456',
@@ -85,11 +115,15 @@ describe('reports, schemas, PII stripping & email fallback (zero live DB/network
       monthlySavingsUsd: analysis.monthlySavings,
       email: 'founder@acme.com',
       company: 'Acme Corp',
+      role: 'CTO',
+      monthlySpendBand: '5000_25000',
       wantsIntro: true,
     });
 
     expect('email' in publicReport).toBe(false);
     expect('company' in publicReport).toBe(false);
+    expect('role' in publicReport).toBe(false);
+    expect('monthlySpendBand' in publicReport).toBe(false);
     expect('wantsIntro' in publicReport).toBe(false);
     expect(publicReport.id).toBe('AbCdEf123456');
     expect(publicReport.createdAt).toBe('2026-12-19T12:00:00.000Z');
