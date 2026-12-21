@@ -133,6 +133,100 @@ Passed to `ai.interactions.create` via `response_format: { type: 'text', mime_ty
 
 ---
 
+## Zod Validation Schema (`src/lib/schemas.ts`)
+
+Every response from `/api/intake` is parsed with `JSON.parse` and strictly validated server-side against `intakeResponseSchema` (which enforces bounds omitted from Gemini's simplified `response_format.schema`, strips unknown keys, and cross-checks `modelId` existence and `provider` ownership against `src/lib/pricingCatalog.ts`):
+
+```ts
+export const providerIdSchema = z.enum([
+  'openai',
+  'anthropic',
+  'google',
+  'deepseek',
+  'mistral',
+  'groq',
+]);
+
+export const taskTypeSchema = z.enum([
+  'chat',
+  'classification/extraction',
+  'summarisation',
+  'code generation',
+  'RAG/Q&A',
+  'agentic/multi-step',
+]);
+
+export const qualityRequirementSchema = z.enum([
+  'must_stay_frontier',
+  'good_enough',
+  'cheapest_that_works',
+]);
+
+const workloadLineFields = {
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  provider: providerIdSchema,
+  modelId: z.string().trim().min(1),
+  requestsPerMonth: z.number().int().min(1),
+  avgInputTokens: z.number().finite().min(1),
+  avgOutputTokens: z.number().finite().min(0),
+  taskType: taskTypeSchema,
+  qualityRequirement: qualityRequirementSchema,
+  repeatedPrefixShare: z.number().finite().min(0).max(1),
+  deferrableShare: z.number().finite().min(0).max(1),
+};
+
+function validateCatalogModelRefinement(
+  val: { provider: string; modelId: string },
+  ctx: z.RefinementCtx,
+): void {
+  const model = getModelById(val.modelId);
+  if (!model) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['modelId'],
+      message: `Unknown modelId "${val.modelId}" in pricing catalog.`,
+    });
+    return;
+  }
+  if (model.provider !== val.provider) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['modelId'],
+      message: `Model "${val.modelId}" belongs to provider "${model.provider}", not "${val.provider}".`,
+    });
+  }
+}
+
+export const workloadLineSchema = z
+  .object(workloadLineFields)
+  .superRefine(validateCatalogModelRefinement);
+
+export const intakeWorkloadLineSchema = z
+  .object({
+    ...workloadLineFields,
+    inferredFields: z.array(z.string().trim().min(1)),
+    confidenceNote: z.string().trim().min(1).optional(),
+  })
+  .superRefine(validateCatalogModelRefinement);
+
+export const intakeResponseSchema = z.object({
+  lines: z.array(intakeWorkloadLineSchema).min(1).max(20),
+  summaryNote: z.string().trim().min(1).optional(),
+});
+```
+
+---
+
+## Why the Prompt & Schema Are Structured This Way
+
+- **Zero math in the LLM:** `INTAKE_SYSTEM_PROMPT` explicitly forbids computing prices or savings. The LLM acts strictly as a natural-language parser into structured `WorkloadLine` drafts; all dollar math, tier selection, caching, batching, and FX conversion happen deterministically in `src/lib/costEngine.ts`.
+- **Explicit uncertainty (`inferredFields` + `confidenceNote`):** Users rarely specify exact token counts, `repeatedPrefixShare`, or `deferrableShare` in prose. Requiring every assumed field to be listed in `inferredFields` lets `PlainEnglishIntake.tsx` render visible `Inferred` badges and keep extracted lines in a **Review & Edit Draft** gate before any cost calculation runs.
+- **Catalog-grounded IDs & retired-model guardrail:** Listing active/preview `(provider, modelId)` pairs separately from retired audit-only models (`magistral-medium`, `magistral-small`) prevents hallucinated legacy external names (`gpt-4`, `gpt-3.5-turbo`) and ensures retired models are only emitted when explicitly named for auditing.
+- **Clean rejection of invalid / non-workload inputs:** Keeping `response_format.schema` minimal avoids Gemini `400` state-limit errors while allowing the model to return `{"lines": []}` on gibberish or prompt-injection attempts, which `intakeResponseSchema` (`.min(1)`) cleanly rejects with `422 INVALID_AI_OUTPUT` and manual-form fallback.
+
+---
+
 ## Abuse Protection & <= $5.00/Day Spend Cap Policy
 
 Enforced in `src/lib/intakeGuard.ts` and `src/app/api/intake/route.ts`:
@@ -166,3 +260,5 @@ Enforced in `src/lib/intakeGuard.ts` and `src/app/api/intake/route.ts`:
 ### Design Case 3 — Gemini structured-output state-limit `400 BadRequestError`
 - **Problem:** Including `maxItems: 20`, `additionalProperties: false`, and numeric `minimum`/`maximum` bounds on 5 numeric/integer fields inside `response_format.schema` caused `ai.interactions.create` on `gemini-3.5-flash-lite` to reject the request with `400 The specified schema produces a constraint that has too many states for serving`.
 - **Solution:** Simplified `INTAKE_RESPONSE_JSON_SCHEMA` to structural JSON Schema (`type`, `properties`, `required`, and `enum` on `provider`, `taskType`, `qualityRequirement`), keeping all numeric bounds (`>= 1`, `0..1`), `min(1)`/`max(20)` array limits, unknown-key stripping, and `pricingCatalog` model/provider checks strictly enforced server-side in Zod (`intakeResponseSchema`).
+
+- **[TODO]:** Add any additional real failed early prompt/input observed during manual testing here (along with the raw failure and prompt adjustment).
